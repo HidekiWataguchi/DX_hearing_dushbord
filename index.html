@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DXヒアリングダッシュボード</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#ffffff; --border:#e2e6ec; --text:#1f2937; --sub:#6b7280;
+    --primary:#2563eb; --primary-dark:#1d4ed8;
+    --s-notstarted:#9ca3af; --s-inprogress:#3b82f6; --s-done:#16a34a; --s-review:#f59e0b; --s-suspended:#dc2626;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",-apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg);color:var(--text);}
+  .wrap{max-width:1280px;margin:0 auto;padding:24px 20px 60px;}
+  header{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:20px;}
+  header h1{font-size:22px;margin:0 0 4px;}
+  header p{margin:0;color:var(--sub);font-size:13px;}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;}
+  button{cursor:pointer;border:1px solid var(--border);background:var(--card);color:var(--text);padding:8px 14px;border-radius:8px;font-size:13px;transition:.15s;}
+  button:hover{background:#eef2f7;}
+  button.primary{background:var(--primary);color:#fff;border-color:var(--primary);}
+  button.primary:hover{background:var(--primary-dark);}
+  button.danger{color:#dc2626;border-color:#fecaca;}
+  button.danger:hover{background:#fef2f2;}
+
+  .summary-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:20px;}
+  .stat-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;}
+  .stat-card .num{font-size:26px;font-weight:700;}
+  .stat-card .label{font-size:12px;color:var(--sub);margin-top:2px;}
+  .stat-card.total .num{color:var(--text);}
+  .stat-card.notstarted .num{color:var(--s-notstarted);}
+  .stat-card.inprogress .num{color:var(--s-inprogress);}
+  .stat-card.done .num{color:var(--s-done);}
+  .stat-card.review .num{color:var(--s-review);}
+  .stat-card.suspended .num{color:var(--s-suspended);}
+
+  .progress-bar-outer{height:10px;background:#e5e7eb;border-radius:6px;overflow:hidden;margin:6px 0 20px;}
+  .progress-bar-inner{height:100%;background:linear-gradient(90deg,var(--s-done),#22c55e);border-radius:6px;transition:width .3s;}
+  .progress-label{font-size:12px;color:var(--sub);display:flex;justify-content:space-between;margin-bottom:4px;}
+
+  .charts-row{display:grid;grid-template-columns:280px 1fr;gap:16px;margin-bottom:20px;}
+  .chart-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;}
+  .chart-card h3{margin:0 0 10px;font-size:13px;color:var(--sub);font-weight:600;}
+  .chart-card canvas{max-height:220px;}
+
+  .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:16px;}
+  .filters select, .filters input[type="text"]{padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff;}
+  .filters input[type="text"]{flex:1;min-width:160px;}
+  .filters .count{margin-left:auto;font-size:12px;color:var(--sub);}
+
+  .multi-select{position:relative;}
+  .multi-select summary{list-style:none;cursor:pointer;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff;display:inline-flex;align-items:center;gap:8px;min-width:160px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .multi-select summary::-webkit-details-marker{display:none;}
+  .multi-select summary::after{content:'▾';margin-left:auto;color:var(--sub);font-size:11px;flex-shrink:0;}
+  .multi-select[open] summary::after{content:'▴';}
+  .multi-select-panel{position:absolute;top:calc(100% + 4px);left:0;z-index:20;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.12);padding:8px;min-width:220px;max-height:260px;overflow-y:auto;}
+  .multi-select-panel label{display:flex;align-items:center;gap:8px;padding:5px 6px;font-size:13px;border-radius:6px;cursor:pointer;white-space:nowrap;}
+  .multi-select-panel label:hover{background:#f4f6f9;}
+  .multi-select-panel .divider{height:1px;background:var(--border);margin:4px 0;}
+
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+  thead th{background:#f8fafc;text-align:left;font-size:12px;color:var(--sub);padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  tbody td{padding:8px 12px;border-bottom:1px solid var(--border);vertical-align:top;font-size:13px;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr:hover{background:#fafbfd;}
+  .cat-tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;background:#eef2ff;color:#4338ca;white-space:nowrap;}
+  select.category-select{padding:5px 8px;border-radius:999px;border:1px solid var(--border);font-size:11px;font-weight:600;background:#eef2ff;color:#4338ca;max-width:140px;}
+  td[contenteditable="true"]{outline:none;min-width:120px;}
+  td[contenteditable="true"]:focus{background:#fffbea;}
+  .q-cell{min-width:220px;max-width:280px;}
+  .a-cell{min-width:220px;}
+  select.status-select{padding:5px 8px;border-radius:7px;border:1px solid var(--border);font-size:12px;font-weight:600;color:#fff;}
+  .st-未着手{background:var(--s-notstarted);}
+  .st-ヒアリング中{background:var(--s-inprogress);}
+  .st-回答済み{background:var(--s-done);}
+  .st-要確認{background:var(--s-review);}
+  .st-中断{background:var(--s-suspended);}
+  .owner-input, .notes-input{width:100%;border:1px solid transparent;background:transparent;font-size:13px;padding:4px 6px;border-radius:6px;}
+  .owner-input:focus, .notes-input:focus{border-color:var(--border);background:#fff;outline:none;}
+  .del-btn{background:none;border:none;color:#d1d5db;font-size:15px;cursor:pointer;padding:2px 6px;}
+  .del-btn:hover{color:#dc2626;}
+  .updated{font-size:11px;color:var(--sub);white-space:nowrap;}
+  .no-cell{font-size:12px;color:var(--sub);text-align:center;white-space:nowrap;}
+
+  footer{text-align:center;color:var(--sub);font-size:12px;margin-top:24px;}
+  @media (max-width:900px){
+    .summary-grid{grid-template-columns:repeat(2,1fr);}
+    .charts-row{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>DXヒアリングダッシュボード</h1>
+      <p>ヒアリング項目・回答・進捗状況を一覧管理します(編集内容はこの端末のブラウザに自動保存されます)</p>
+    </div>
+    <div class="toolbar">
+      <button id="addRowBtn">＋ 項目を追加</button>
+      <button id="importBtn">CSVインポート(追加)</button>
+      <input type="file" id="csvFileInput" accept=".csv" style="display:none">
+      <button id="exportBtn">CSV出力</button>
+      <button id="purgeSuspendedBtn" class="danger">中断タスクを完全削除</button>
+      <button id="resetBtn" class="danger">初期状態に戻す</button>
+    </div>
+  </header>
+
+  <div class="progress-label"><span>全体進捗(回答済み)</span><span id="progressPct">0%</span></div>
+  <div class="progress-bar-outer"><div class="progress-bar-inner" id="progressBar" style="width:0%"></div></div>
+
+  <div class="summary-grid">
+    <div class="stat-card total"><div class="num" id="statTotal">0</div><div class="label">総項目数</div></div>
+    <div class="stat-card notstarted"><div class="num" id="statNotStarted">0</div><div class="label">未着手</div></div>
+    <div class="stat-card inprogress"><div class="num" id="statInProgress">0</div><div class="label">ヒアリング中</div></div>
+    <div class="stat-card done"><div class="num" id="statDone">0</div><div class="label">回答済み</div></div>
+    <div class="stat-card review"><div class="num" id="statReview">0</div><div class="label">要確認</div></div>
+    <div class="stat-card suspended"><div class="num" id="statSuspended">0</div><div class="label">中断</div></div>
+  </div>
+
+  <div class="charts-row">
+    <div class="chart-card">
+      <h3>ステータス内訳</h3>
+      <canvas id="statusChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>カテゴリ別進捗</h3>
+      <canvas id="categoryChart"></canvas>
+    </div>
+  </div>
+
+  <div class="filters">
+    <details class="multi-select" id="categoryMultiSelect">
+      <summary id="categorySummary">すべてのカテゴリ</summary>
+      <div class="multi-select-panel" id="categoryOptions"></div>
+    </details>
+    <select id="statusFilter">
+      <option value="">すべてのステータス</option>
+      <option value="未着手">未着手</option>
+      <option value="ヒアリング中">ヒアリング中</option>
+      <option value="回答済み">回答済み</option>
+      <option value="要確認">要確認</option>
+      <option value="中断">中断</option>
+    </select>
+    <input type="text" id="searchInput" placeholder="質問・回答・担当者で検索...">
+    <span class="count" id="filterCount"></span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:110px;">カテゴリ</th>
+        <th style="width:260px;">質問項目</th>
+        <th>回答</th>
+        <th style="width:110px;">ステータス</th>
+        <th style="width:100px;">担当者</th>
+        <th style="width:160px;">備考</th>
+        <th style="width:90px;">更新日</th>
+        <th style="width:30px;"></th>
+        <th style="width:50px;">No</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+
+  <footer>DXヒアリングダッシュボード管理シート · 最終表示: <span id="viewDate"></span> · <span id="syncStatus">接続中...</span></footer>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBsGuU9QS5W6obQraSBMlixveuhnhsjoOM",
+  authDomain: "dx-hearing-dashboard.firebaseapp.com",
+  projectId: "dx-hearing-dashboard",
+  storageBucket: "dx-hearing-dashboard.firebasestorage.app",
+  messagingSenderId: "515392351360",
+  appId: "1:515392351360:web:79c8ee13570649192c8a65"
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const db = getFirestore(firebaseApp);
+const dashboardDocRef = doc(db, "dxHearingDashboard", "sharedData");
+
+const CATEGORIES = ["経営・戦略","業務プロセス","ITシステム・インフラ","データ活用","組織・人材","セキュリティ","顧客体験・DX成果"];
+const STATUSES = ["未着手","ヒアリング中","回答済み","要確認","中断"];
+const STATUS_COLORS = {"未着手":'#9ca3af',"ヒアリング中":'#3b82f6',"回答済み":'#16a34a',"要確認":'#f59e0b',"中断":'#dc2626'};
+
+const DEFAULT_ITEMS = [
+  {cat:"経営・戦略", q:"DX推進の目的・目指す姿は明確化されていますか?"},
+  {cat:"経営・戦略", q:"経営層はDXにどの程度コミットしていますか?"},
+  {cat:"経営・戦略", q:"DX推進の専任組織・責任者は設置されていますか?"},
+  {cat:"経営・戦略", q:"DX関連の予算は確保されていますか?"},
+  {cat:"業務プロセス", q:"現状の主要業務プロセスにおける課題は何ですか?"},
+  {cat:"業務プロセス", q:"紙・手作業で行っている業務はどこにありますか?"},
+  {cat:"業務プロセス", q:"部門間の連携で非効率な点はありますか?"},
+  {cat:"業務プロセス", q:"業務プロセスの標準化・可視化は進んでいますか?"},
+  {cat:"ITシステム・インフラ", q:"現在利用している基幹システムは何ですか?"},
+  {cat:"ITシステム・インフラ", q:"レガシーシステム(老朽化・属人化)の有無は?"},
+  {cat:"ITシステム・インフラ", q:"クラウド化の状況・方針はどうなっていますか?"},
+  {cat:"ITシステム・インフラ", q:"システム間のデータ連携は自動化されていますか?"},
+  {cat:"データ活用", q:"経営判断に必要なデータは可視化されていますか?"},
+  {cat:"データ活用", q:"データの一元管理・統合基盤はありますか?"},
+  {cat:"データ活用", q:"BIツールやAIの活用状況はどうですか?"},
+  {cat:"組織・人材", q:"DX人材(デジタル人材)は社内に確保されていますか?"},
+  {cat:"組織・人材", q:"従業員のITリテラシー向上施策はありますか?"},
+  {cat:"組織・人材", q:"新しいツール導入時の社内浸透・教育体制は?"},
+  {cat:"セキュリティ", q:"情報セキュリティポリシーは整備されていますか?"},
+  {cat:"セキュリティ", q:"アクセス権限管理・データ保護の状況は?"},
+  {cat:"セキュリティ", q:"インシデント発生時の対応体制は整っていますか?"},
+  {cat:"顧客体験・DX成果", q:"顧客接点(Web・アプリ等)のデジタル化状況は?"},
+  {cat:"顧客体験・DX成果", q:"DX施策の効果測定・KPIは設定されていますか?"},
+  {cat:"顧客体験・DX成果", q:"競合他社と比較したDXの進捗度をどう捉えていますか?"},
+];
+
+const STORAGE_KEY = "dx_hearing_dashboard_items_v1";
+let items = [];
+let statusChart, categoryChart;
+
+function uid(){ return 'item_' + Math.random().toString(36).slice(2,9); }
+
+async function loadItems(){
+  try{
+    const snap = await getDoc(dashboardDocRef);
+    if(snap.exists() && Array.isArray(snap.data().items)){
+      items = snap.data().items;
+      backfillNumbers();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      setSyncStatus(true);
+      return;
+    }
+  }catch(e){
+    console.warn('Firestoreからの読み込みに失敗しました。ローカルのデータを使用します。', e);
+    setSyncStatus(false);
+  }
+
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(raw){
+    try{
+      items = JSON.parse(raw);
+      backfillNumbers();
+      await pushToFirestore();
+      return;
+    }catch(e){}
+  }
+
+  items = DEFAULT_ITEMS.map((d, idx) => ({
+    id: uid(), no: idx + 1, category: d.cat, question: d.q, answer: "",
+    status: "未着手", owner: "", notes: "", updatedAt: ""
+  }));
+  await pushToFirestore();
+}
+
+function backfillNumbers(){
+  let maxNo = items.reduce((m, i) => Math.max(m, i.no || 0), 0);
+  items.forEach(it => {
+    if(!it.no){ maxNo++; it.no = maxNo; }
+  });
+}
+
+function getNextNo(){
+  return items.reduce((m, i) => Math.max(m, i.no || 0), 0) + 1;
+}
+
+async function pushToFirestore(){
+  try{
+    await setDoc(dashboardDocRef, { items: items, updatedAt: new Date().toISOString() });
+    setSyncStatus(true);
+  }catch(e){
+    console.warn('Firestoreへの保存に失敗しました。この端末には保存されています。', e);
+    setSyncStatus(false);
+  }
+}
+
+function saveItems(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  pushToFirestore();
+}
+
+function setSyncStatus(connected){
+  const el = document.getElementById('syncStatus');
+  if(!el) return;
+  el.textContent = connected ? '🔥 共有データに同期中' : '⚠ 共有データに接続できません(この端末のみに保存)';
+}
+
+function subscribeToFirestore(){
+  onSnapshot(dashboardDocRef, (snap) => {
+    if(!snap.exists()) return;
+    const remoteItems = snap.data().items;
+    if(!Array.isArray(remoteItems)) return;
+    if(JSON.stringify(remoteItems) === JSON.stringify(items)) return;
+    items = remoteItems;
+    backfillNumbers();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    renderAll();
+  }, (e) => {
+    console.warn('Firestoreのリアルタイム同期でエラーが発生しました。', e);
+    setSyncStatus(false);
+  });
+}
+
+function today(){
+  const d = new Date();
+  return d.getFullYear()+"/"+String(d.getMonth()+1).padStart(2,"0")+"/"+String(d.getDate()).padStart(2,"0");
+}
+
+function touch(item){ item.updatedAt = today(); saveItems(); renderStats(); }
+
+function getAllCategories(){
+  return Array.from(new Set([...CATEGORIES, ...items.map(i => i.category).filter(Boolean)]));
+}
+
+let selectedCategories = new Set();
+
+function renderCategoryOptions(){
+  const cats = getAllCategories();
+  Array.from(selectedCategories).forEach(c => { if(!cats.includes(c)) selectedCategories.delete(c); });
+
+  const panel = document.getElementById('categoryOptions');
+  const allChecked = selectedCategories.size === 0;
+  panel.innerHTML = `
+    <label><input type="checkbox" id="catAllOpt" ${allChecked ? 'checked' : ''}> すべてのカテゴリ</label>
+    <div class="divider"></div>
+    ${cats.map(c => `<label><input type="checkbox" class="cat-opt" value="${escapeAttr(c)}" ${selectedCategories.has(c) ? 'checked' : ''}> ${escapeHtml(c)}</label>`).join('')}
+  `;
+
+  document.getElementById('catAllOpt').addEventListener('change', (e) => {
+    if(e.target.checked){ selectedCategories.clear(); }
+    renderCategoryOptions();
+    renderTable();
+  });
+  panel.querySelectorAll('.cat-opt').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if(cb.checked) selectedCategories.add(cb.value);
+      else selectedCategories.delete(cb.value);
+      renderCategoryOptions();
+      renderTable();
+    });
+  });
+
+  updateCategorySummary();
+}
+
+function updateCategorySummary(){
+  const summary = document.getElementById('categorySummary');
+  const arr = Array.from(selectedCategories);
+  if(arr.length === 0){
+    summary.textContent = 'すべてのカテゴリ';
+  } else if(arr.length === 1){
+    summary.textContent = arr[0];
+  } else {
+    summary.textContent = `${arr[0]} 他${arr.length - 1}件`;
+  }
+}
+
+function getFiltered(){
+  const st = document.getElementById('statusFilter').value;
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  return items.filter(it => {
+    if(selectedCategories.size > 0 && !selectedCategories.has(it.category)) return false;
+    if(st && it.status !== st) return false;
+    if(q){
+      const hay = (it.question+" "+it.answer+" "+it.owner+" "+it.notes).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderTable(){
+  const tbody = document.getElementById('tableBody');
+  const filtered = getFiltered();
+  document.getElementById('filterCount').textContent = `${filtered.length} / ${items.length} 件表示`;
+
+  const allCats = getAllCategories();
+  tbody.innerHTML = filtered.map(it => `
+    <tr data-id="${it.id}">
+      <td>
+        <select class="category-select" data-field="category">
+          ${allCats.map(c => `<option value="${escapeAttr(c)}" ${c===it.category?'selected':''}>${escapeHtml(c)}</option>`).join('')}
+          <option value="__new__">＋ 新規カテゴリ...</option>
+        </select>
+      </td>
+      <td class="q-cell" contenteditable="true" data-field="question">${escapeHtml(it.question)}</td>
+      <td class="a-cell" contenteditable="true" data-field="answer" data-placeholder="回答を入力...">${escapeHtml(it.answer)}</td>
+      <td>
+        <select class="status-select st-${it.status}" data-field="status">
+          ${STATUSES.map(s => `<option value="${s}" ${s===it.status?'selected':''}>${s}</option>`).join('')}
+        </select>
+      </td>
+      <td><input class="owner-input" data-field="owner" value="${escapeAttr(it.owner)}" placeholder="担当者"></td>
+      <td><input class="notes-input" data-field="notes" value="${escapeAttr(it.notes)}" placeholder="備考"></td>
+      <td class="updated">${it.updatedAt || "-"}</td>
+      <td><button class="del-btn" title="削除">✕</button></td>
+      <td class="no-cell">${it.no}</td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('tr').forEach(tr => {
+    const id = tr.dataset.id;
+    const item = items.find(i => i.id === id);
+
+    tr.querySelectorAll('[contenteditable="true"]').forEach(cell => {
+      cell.addEventListener('blur', () => {
+        item[cell.dataset.field] = cell.textContent.trim();
+        touch(item);
+      });
+    });
+
+    const sel = tr.querySelector('.status-select');
+    sel.addEventListener('change', () => {
+      item.status = sel.value;
+      sel.className = 'status-select st-' + sel.value;
+      touch(item);
+      renderCharts();
+      renderTable();
+    });
+
+    const catSel = tr.querySelector('.category-select');
+    catSel.addEventListener('change', () => {
+      if(catSel.value === '__new__'){
+        const name = prompt('新しいカテゴリ名を入力してください');
+        if(name && name.trim()){
+          item.category = name.trim();
+          touch(item);
+          renderAll();
+        } else {
+          catSel.value = item.category;
+        }
+        return;
+      }
+      item.category = catSel.value;
+      touch(item);
+      renderCharts();
+      renderTable();
+    });
+
+    tr.querySelectorAll('input').forEach(inp => {
+      inp.addEventListener('change', () => {
+        item[inp.dataset.field] = inp.value;
+        touch(item);
+      });
+    });
+
+    tr.querySelector('.del-btn').addEventListener('click', () => {
+      if(confirm('この項目を削除しますか?')){
+        items = items.filter(i => i.id !== id);
+        saveItems();
+        renderAll();
+      }
+    });
+  });
+}
+
+function escapeHtml(s){
+  return (s||"").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function escapeAttr(s){ return escapeHtml(s); }
+
+function renderStats(){
+  const total = items.length;
+  const counts = {};
+  STATUSES.forEach(s => counts[s] = 0);
+  items.forEach(i => counts[i.status] = (counts[i.status]||0) + 1);
+
+  document.getElementById('statTotal').textContent = total;
+  document.getElementById('statNotStarted').textContent = counts["未着手"];
+  document.getElementById('statInProgress').textContent = counts["ヒアリング中"];
+  document.getElementById('statDone').textContent = counts["回答済み"];
+  document.getElementById('statReview').textContent = counts["要確認"];
+  document.getElementById('statSuspended').textContent = counts["中断"];
+
+  const pct = total ? Math.round((counts["回答済み"] / total) * 100) : 0;
+  document.getElementById('progressPct').textContent = pct + '%';
+  document.getElementById('progressBar').style.width = pct + '%';
+
+  return counts;
+}
+
+function renderCharts(){
+  const counts = renderStats();
+  const ctx1 = document.getElementById('statusChart').getContext('2d');
+  const statusData = {
+    labels: STATUSES,
+    datasets: [{
+      data: STATUSES.map(s => counts[s]),
+      backgroundColor: STATUSES.map(s => STATUS_COLORS[s]),
+      borderWidth: 0
+    }]
+  };
+  if(statusChart){ statusChart.data = statusData; statusChart.update(); }
+  else{
+    statusChart = new Chart(ctx1, {
+      type: 'doughnut',
+      data: statusData,
+      options: { plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, font:{size:11} } } }, cutout:'60%' }
+    });
+  }
+
+  const ctx2 = document.getElementById('categoryChart').getContext('2d');
+  const cats = getAllCategories();
+  const catData = {
+    labels: cats,
+    datasets: STATUSES.map(s => ({
+      label: s,
+      data: cats.map(c => items.filter(i => i.category===c && i.status===s).length),
+      backgroundColor: STATUS_COLORS[s]
+    }))
+  };
+  if(categoryChart){ categoryChart.data = catData; categoryChart.update(); }
+  else{
+    categoryChart = new Chart(ctx2, {
+      type: 'bar',
+      data: catData,
+      options: {
+        responsive:true,
+        scales:{ x:{ stacked:true, ticks:{font:{size:10}} }, y:{ stacked:true, beginAtZero:true, ticks:{stepSize:1} } },
+        plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, font:{size:11} } } }
+      }
+    });
+  }
+}
+
+function renderAll(){
+  backfillNumbers();
+  renderCategoryOptions();
+  renderTable();
+  renderCharts();
+}
+
+function exportCSV(){
+  const header = ["カテゴリ","質問項目","回答","ステータス","担当者","備考","更新日","No"];
+  const rows = items.map(i => [i.category,i.question,i.answer,i.status,i.owner,i.notes,i.updatedAt,i.no]);
+  const csv = [header, ...rows].map(r =>
+    r.map(v => `"${String(v||"").replace(/"/g,'""')}"`).join(",")
+  ).join("\n");
+  const blob = new Blob(["﻿"+csv], {type:"text/csv;charset=utf-8;"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = "DXヒアリング一覧.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function parseCSV(text){
+  if(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = [];
+  let row = [], field = "", inQuotes = false;
+  for(let i = 0; i < text.length; i++){
+    const c = text[i], next = text[i+1];
+    if(inQuotes){
+      if(c === '"' && next === '"'){ field += '"'; i++; }
+      else if(c === '"'){ inQuotes = false; }
+      else{ field += c; }
+    } else {
+      if(c === '"'){ inQuotes = true; }
+      else if(c === ','){ row.push(field); field = ""; }
+      else if(c === '\r'){ }
+      else if(c === '\n'){ row.push(field); rows.push(row); row = []; field = ""; }
+      else{ field += c; }
+    }
+  }
+  if(field.length > 0 || row.length > 0){ row.push(field); rows.push(row); }
+  return rows.filter(r => !(r.length === 1 && r[0] === ""));
+}
+
+const CSV_HEADER_MAP = {
+  "カテゴリ":"category", "category":"category",
+  "質問項目":"question", "質問":"question", "question":"question",
+  "回答":"answer", "answer":"answer",
+  "ステータス":"status", "status":"status",
+  "担当者":"owner", "owner":"owner",
+  "備考":"notes", "notes":"notes",
+  "更新日":"updatedAt", "updatedat":"updatedAt",
+  "No":"no", "no":"no", "番号":"no"
+};
+
+function importCSVText(text){
+  const rows = parseCSV(text);
+  if(rows.length === 0){ alert('CSVにデータが見つかりませんでした。'); return; }
+
+  let headerRow = rows[0].map(h => h.trim());
+  let fieldKeys = headerRow.map(h => CSV_HEADER_MAP[h] || CSV_HEADER_MAP[h.toLowerCase()]);
+  let dataRows;
+  if(fieldKeys.filter(Boolean).length === 0){
+    fieldKeys = ["category","question","answer","status","owner","notes","updatedAt"];
+    dataRows = rows;
+  } else {
+    dataRows = rows.slice(1);
+  }
+
+  let added = 0;
+  let nextNo = getNextNo();
+  dataRows.forEach(r => {
+    if(r.every(v => v.trim() === "")) return;
+    const obj = { category:"", question:"", answer:"", status:"未着手", owner:"", notes:"", updatedAt:"" };
+    fieldKeys.forEach((key, idx) => {
+      if(key && key !== "no" && r[idx] !== undefined) obj[key] = r[idx].trim();
+    });
+    if(!obj.question) return;
+    if(!STATUSES.includes(obj.status)) obj.status = "未着手";
+    if(!obj.category) obj.category = "未分類";
+    if(!obj.updatedAt) obj.updatedAt = today();
+    items.push({ id: uid(), no: nextNo, category: obj.category, question: obj.question, answer: obj.answer,
+      status: obj.status, owner: obj.owner, notes: obj.notes, updatedAt: obj.updatedAt });
+    nextNo++;
+    added++;
+  });
+
+  saveItems();
+  renderAll();
+  alert(`${added}件の項目を新規追加としてインポートしました。(既存の項目は変更していません)`);
+}
+
+function purgeSuspended(){
+  const count = items.filter(i => i.status === "中断").length;
+  if(count === 0){ alert('「中断」ステータスの項目はありません。'); return; }
+  if(confirm(`「中断」ステータスの項目を${count}件、完全に削除します。この操作は元に戻せません。よろしいですか?`)){
+    items = items.filter(i => i.status !== "中断");
+    saveItems();
+    renderAll();
+  }
+}
+
+document.getElementById('addRowBtn').addEventListener('click', () => {
+  items.unshift({ id: uid(), no: getNextNo(), category: CATEGORIES[0], question: "新しい質問項目", answer:"", status:"未着手", owner:"", notes:"", updatedAt: today() });
+  saveItems();
+  renderAll();
+});
+
+document.getElementById('exportBtn').addEventListener('click', exportCSV);
+
+document.getElementById('importBtn').addEventListener('click', () => {
+  document.getElementById('csvFileInput').click();
+});
+
+document.getElementById('csvFileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => importCSVText(reader.result);
+  reader.readAsText(file, 'UTF-8');
+  e.target.value = "";
+});
+
+document.getElementById('purgeSuspendedBtn').addEventListener('click', purgeSuspended);
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if(confirm('すべての編集内容を破棄し、初期テンプレートに戻します。共有データにも反映されます。よろしいですか?')){
+    items = DEFAULT_ITEMS.map((d, idx) => ({
+      id: uid(), no: idx + 1, category: d.cat, question: d.q, answer: "",
+      status: "未着手", owner: "", notes: "", updatedAt: ""
+    }));
+    saveItems();
+    renderAll();
+  }
+});
+
+document.getElementById('statusFilter').addEventListener('change', renderTable);
+document.getElementById('searchInput').addEventListener('input', renderTable);
+
+document.addEventListener('click', (e) => {
+  const ms = document.getElementById('categoryMultiSelect');
+  if(ms && ms.open && !ms.contains(e.target)){ ms.open = false; }
+});
+
+document.getElementById('viewDate').textContent = today();
+
+(async () => {
+  await loadItems();
+  renderAll();
+  subscribeToFirestore();
+})();
+</script>
+</body>
+</html>
